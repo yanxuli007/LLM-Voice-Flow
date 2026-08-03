@@ -1,0 +1,12 @@
+# LLM models
+models/*.gguf
+
+# Build files
+build/
+build-cuda/
+
+# llama.cpp build outputs
+llama.cpp/build/
+
+# Logs
+*.log

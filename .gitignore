@@ -1,0 +1,20 @@
+
+# Models
+models/
+ASR_TTS/models/
+LLM-Local-master/models/
+
+# Build
+build/
+build-cuda/
+**/build/
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+
+# Logs
+*.log
+
+# VSCode
+.vscode/
