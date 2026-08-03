@@ -7,9 +7,13 @@
 #include <stdlib.h>
 
 #include <algorithm>
+#include <atomic>
 #include <clocale>
 #include <cwctype>
+#include <iostream>
+#include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "portaudio.h"  // NOLINT
@@ -18,8 +22,15 @@
 #include "sherpa-onnx/csrc/microphone.h"
 #include "sherpa-onnx/csrc/online-recognizer.h"
 
-bool stop = false;
+std::atomic_bool stop{false};
 float mic_sample_rate = 16000;
+
+struct RuntimeState {
+  sherpa_onnx::OnlineStream *stream = nullptr;
+  std::atomic_bool paused{false};
+  std::atomic_bool reset_requested{false};
+  std::atomic_bool resume_requested{false};
+};
 
 static int32_t RecordCallback(const void *input_buffer,
                               void * /*output_buffer*/,
@@ -27,18 +38,74 @@ static int32_t RecordCallback(const void *input_buffer,
                               const PaStreamCallbackTimeInfo * /*time_info*/,
                               PaStreamCallbackFlags /*status_flags*/,
                               void *user_data) {
-  auto stream = reinterpret_cast<sherpa_onnx::OnlineStream *>(user_data);
+  auto state = reinterpret_cast<RuntimeState *>(user_data);
 
-  stream->AcceptWaveform(mic_sample_rate,
-                         reinterpret_cast<const float *>(input_buffer),
-                         frames_per_buffer);
+  if (!state->paused.load()) {
+    state->stream->AcceptWaveform(mic_sample_rate,
+                                  reinterpret_cast<const float *>(input_buffer),
+                                  frames_per_buffer);
+  }
 
-  return stop ? paComplete : paContinue;
+  return stop.load() ? paComplete : paContinue;
 }
 
 static void Handler(int32_t /*sig*/) {
   stop = true;
   fprintf(stderr, "\nCaught Ctrl + C. Exiting...\n");
+}
+
+static std::string JsonEscape(const std::string &input) {
+  std::ostringstream output;
+  for (unsigned char c : input) {
+    switch (c) {
+      case '"':
+        output << "\\\"";
+        break;
+      case '\\':
+        output << "\\\\";
+        break;
+      case '\b':
+        output << "\\b";
+        break;
+      case '\f':
+        output << "\\f";
+        break;
+      case '\n':
+        output << "\\n";
+        break;
+      case '\r':
+        output << "\\r";
+        break;
+      case '\t':
+        output << "\\t";
+        break;
+      default:
+        if (c < 0x20) {
+          char buffer[7];
+          snprintf(buffer, sizeof(buffer), "\\u%04x", c);
+          output << buffer;
+        } else {
+          output << c;
+        }
+    }
+  }
+  return output.str();
+}
+
+static void ReadControl(RuntimeState *state) {
+  std::string command;
+  while (!stop.load() && std::getline(std::cin, command)) {
+    if (command == "pause") {
+      state->paused = true;
+      state->reset_requested = true;
+    } else if (command == "resume") {
+      state->paused = true;
+      state->resume_requested = true;
+    } else if (command == "shutdown") {
+      stop = true;
+      break;
+    }
+  }
 }
 
 static std::string tolowerUnicode(const std::string &input_str) {
@@ -47,7 +114,12 @@ static std::string tolowerUnicode(const std::string &input_str) {
 
   // From char string to wchar string
   std::wstring input_wstr(input_str.size() + 1, '\0');
-  std::mbstowcs(&input_wstr[0], input_str.c_str(), input_str.size());
+  size_t input_size =
+      std::mbstowcs(&input_wstr[0], input_str.c_str(), input_str.size());
+  if (input_size == static_cast<size_t>(-1)) {
+    return input_str;
+  }
+  input_wstr.resize(input_size);
   std::wstring lowercase_wstr;
 
   for (wchar_t wc : input_wstr) {
@@ -59,9 +131,13 @@ static std::string tolowerUnicode(const std::string &input_str) {
   }
 
   // Back to char string
-  std::string lowercase_str(input_str.size() + 1, '\0');
-  std::wcstombs(&lowercase_str[0], lowercase_wstr.c_str(),
-                lowercase_wstr.size());
+  std::string lowercase_str(input_str.size() * 4 + 1, '\0');
+  size_t output_size = std::wcstombs(&lowercase_str[0], lowercase_wstr.c_str(),
+                                     lowercase_str.size() - 1);
+  if (output_size == static_cast<size_t>(-1)) {
+    return input_str;
+  }
+  lowercase_str.resize(output_size);
 
   return lowercase_str;
 }
@@ -90,6 +166,15 @@ for a list of pre-trained models to download.
   sherpa_onnx::ParseOptions po(kUsageMessage);
   sherpa_onnx::OnlineRecognizerConfig config;
 
+  bool machine_mode = false;
+  po.Register("machine-mode", &machine_mode,
+              "Emit final results as NDJSON on stdout and accept pause, "
+              "resume, and shutdown commands on stdin");
+
+  std::string result_language = "und";
+  po.Register("result-language", &result_language,
+              "Language tag included in machine-mode result events");
+
   config.Register(&po);
   po.Read(argc, argv);
   if (po.NumArgs() != 0) {
@@ -106,6 +191,8 @@ for a list of pre-trained models to download.
 
   sherpa_onnx::OnlineRecognizer recognizer(config);
   auto s = recognizer.CreateStream();
+  RuntimeState runtime;
+  runtime.stream = s.get();
 
   sherpa_onnx::Microphone mic;
 
@@ -125,7 +212,6 @@ for a list of pre-trained models to download.
 
   mic.PrintDevices(device_index);
 
-  float mic_sample_rate = 16000;
   const char *pSampleRateStr = std::getenv("SHERPA_ONNX_MIC_SAMPLE_RATE");
   if (pSampleRateStr) {
     mic_sample_rate = atof(pSampleRateStr);
@@ -133,15 +219,34 @@ for a list of pre-trained models to download.
   }
 
   if (!mic.OpenDevice(device_index, mic_sample_rate, 1, RecordCallback,
-                      s.get())) {
+                      &runtime)) {
     fprintf(stderr, "portaudio error: %d\n", device_index);
     SHERPA_ONNX_EXIT(EXIT_FAILURE);
+  }
+
+  if (machine_mode) {
+    std::thread(ReadControl, &runtime).detach();
   }
 
   std::string last_text;
   int32_t segment_index = 0;
   sherpa_onnx::Display display(30);
-  while (!stop) {
+  while (!stop.load()) {
+    if (runtime.reset_requested.exchange(false)) {
+      recognizer.Reset(s.get());
+      last_text.clear();
+    }
+    if (runtime.resume_requested.exchange(false)) {
+      recognizer.Reset(s.get());
+      last_text.clear();
+      runtime.paused = false;
+    }
+
+    if (runtime.paused.load()) {
+      Pa_Sleep(20);
+      continue;
+    }
+
     while (recognizer.IsReady(s.get())) {
       recognizer.DecodeStream(s.get());
     }
@@ -170,6 +275,16 @@ for a list of pre-trained models to download.
 
     if (is_endpoint) {
       if (!text.empty()) {
+        if (machine_mode) {
+          std::string normalized = tolowerUnicode(text);
+          fprintf(stdout,
+                  "{\"schema_version\":\"1.0\",\"event\":\"asr.final\","
+                  "\"segment_index\":%d,\"text\":\"%s\","
+                  "\"language\":\"%s\"}\n",
+                  segment_index, JsonEscape(normalized).c_str(),
+                  JsonEscape(result_language).c_str());
+          fflush(stdout);
+        }
         ++segment_index;
       }
 

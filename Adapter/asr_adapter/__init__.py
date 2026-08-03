@@ -1,0 +1,2 @@
+"""ASR subprocess adapter."""
+

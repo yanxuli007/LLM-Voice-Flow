@@ -666,6 +666,16 @@ if(SHERPA_ONNX_ENABLE_PORTAUDIO AND SHERPA_ONNX_ENABLE_BINARY)
       sherpa-onnx-offline-tts-play.cc
       microphone.cc
     )
+
+    set(VOICE_FLOW_TTS_ENGINE_SOURCE
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../../../Adapter/tts_adapter/native/tts_engine.cc"
+      CACHE FILEPATH "Path to the optional voice-flow persistent TTS engine")
+    if(EXISTS "${VOICE_FLOW_TTS_ENGINE_SOURCE}")
+      add_executable(voice-flow-tts-engine
+        ${VOICE_FLOW_TTS_ENGINE_SOURCE}
+        microphone.cc
+      )
+    endif()
   endif()
 
   add_executable(sherpa-onnx-keyword-spotter-microphone
@@ -720,9 +730,15 @@ if(SHERPA_ONNX_ENABLE_PORTAUDIO AND SHERPA_ONNX_ENABLE_BINARY)
     sherpa-onnx-vad-microphone-offline-asr
   )
 
-  if(SHERPA_ONNX_ENABLE_TTS)
+  if(TARGET sherpa-onnx-offline-tts-play)
     list(APPEND exes
       sherpa-onnx-offline-tts-play
+    )
+  endif()
+
+  if(TARGET voice-flow-tts-engine)
+    list(APPEND exes
+      voice-flow-tts-engine
     )
   endif()
 

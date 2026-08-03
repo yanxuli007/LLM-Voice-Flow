@@ -1,0 +1,18 @@
+[Unit]
+Description=Voice Flow TTS Adapter
+Wants=redis-server.service
+After=network.target redis-server.service sound.target
+
+[Service]
+Type=simple
+User=voiceflow
+WorkingDirectory=/opt/llm-voice-flow
+EnvironmentFile=/etc/voice-flow/voice-flow.env
+ExecStart=/opt/llm-voice-flow/Adapter/.venv/bin/python -m tts_adapter
+Restart=always
+RestartSec=2
+TimeoutStopSec=10
+
+[Install]
+WantedBy=voice-flow.target
+

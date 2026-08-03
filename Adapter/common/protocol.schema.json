@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voice-flow.local/schemas/message-1.0.json",
+  "title": "Voice Flow message envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "message_id",
+    "event_type",
+    "session_id",
+    "turn_id",
+    "trace_id",
+    "producer",
+    "created_at",
+    "expires_at",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "message_id": { "type": "string", "format": "uuid" },
+    "event_type": {
+      "enum": ["asr.final", "tts.speak", "tts.turn_end"]
+    },
+    "session_id": { "type": "string", "minLength": 1 },
+    "turn_id": { "type": "string", "format": "uuid" },
+    "trace_id": { "type": "string", "format": "uuid" },
+    "producer": { "type": "string", "minLength": 1 },
+    "created_at": { "type": "string", "format": "date-time" },
+    "expires_at": { "type": "string", "format": "date-time" },
+    "payload": { "type": "object" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "event_type": { "const": "asr.final" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["text", "segment_index"],
+            "properties": {
+              "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
+              "segment_index": { "type": "integer" },
+              "language": { "type": "string" },
+              "confidence": { "type": ["number", "null"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event_type": { "const": "tts.speak" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["reply_id", "chunk_index", "text", "is_final"],
+            "properties": {
+              "reply_id": { "type": "string", "format": "uuid" },
+              "chunk_index": { "type": "integer", "minimum": 0 },
+              "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+              "is_final": { "type": "boolean" },
+              "voice": { "type": "object" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event_type": { "const": "tts.turn_end" } } },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["reply_id", "final_chunk_index"],
+            "properties": {
+              "reply_id": { "type": "string", "format": "uuid" },
+              "final_chunk_index": { "type": "integer", "minimum": -1 }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
+

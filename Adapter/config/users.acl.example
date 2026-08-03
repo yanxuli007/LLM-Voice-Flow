@@ -1,0 +1,3 @@
+user default off
+user voiceflow on >CHANGE_ME ~vf:* +@read +@write +@connection +@stream +eval
+

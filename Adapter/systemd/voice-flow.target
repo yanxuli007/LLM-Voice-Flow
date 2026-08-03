@@ -1,0 +1,8 @@
+[Unit]
+Description=LLM Voice Flow
+Requires=voice-flow-tts.service voice-flow-llm.service voice-flow-asr.service
+After=voice-flow-tts.service voice-flow-llm.service voice-flow-asr.service
+
+[Install]
+WantedBy=multi-user.target
+

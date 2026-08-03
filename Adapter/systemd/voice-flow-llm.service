@@ -1,0 +1,18 @@
+[Unit]
+Description=Voice Flow LLM Adapter
+Wants=redis-server.service network-online.target
+After=redis-server.service network-online.target
+
+[Service]
+Type=simple
+User=voiceflow
+WorkingDirectory=/opt/llm-voice-flow
+EnvironmentFile=/etc/voice-flow/voice-flow.env
+ExecStart=/opt/llm-voice-flow/Adapter/.venv/bin/python -m llm_adapter
+Restart=always
+RestartSec=2
+TimeoutStopSec=10
+
+[Install]
+WantedBy=voice-flow.target
+
