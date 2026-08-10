@@ -81,6 +81,7 @@ class AsrAdapter:
         return_code = await self.process.wait()
         for task in tasks:
             task.cancel()
+        # 直接复用并监听”这些已经存在于 tasks 列表中的 Task 对象
         await asyncio.gather(*tasks, return_exceptions=True)
         self.process = None
         if not self._stopping.is_set():
@@ -117,6 +118,7 @@ class AsrAdapter:
                         "confidence": child_event.get("confidence"),
                     },
                 )
+                # 发送包装好的数据给redis bus，等待redis bus返回是否接受
                 if await self.bus.accept_asr(ASR_STREAM, message):
                     await self._send_control("pause")
                     await self.bus.emit_event(
@@ -170,6 +172,11 @@ async def async_main() -> None:
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, lambda: asyncio.create_task(adapter.stop()))
+        # 错误写法：
+        # signal.signal(
+        #   signal.SIGINT,
+        #   adapter.stop
+        #   )
     try:
         await adapter.run()
     finally:
@@ -179,6 +186,7 @@ async def async_main() -> None:
 
 
 def main() -> None:
+    # 跑一个异步的主函数，run函数直接添加了第一个task:async_main
     asyncio.run(async_main())
 
 

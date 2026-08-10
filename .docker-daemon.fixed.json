@@ -1,0 +1,12 @@
+{
+  "ipv6": false,
+  "dns": [
+    "8.8.8.8",
+    "1.1.1.1"
+  ],
+  "proxies": {
+    "http-proxy": "http://127.0.0.1:7897",
+    "https-proxy": "http://127.0.0.1:7897",
+    "no-proxy": "localhost,127.0.0.1,::1"
+  }
+}
